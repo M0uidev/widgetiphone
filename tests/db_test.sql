@@ -87,6 +87,13 @@ values ('x', 250000, 'mesada', 'mesada', gen_random_uuid(), '2026-12-10 12:00-03
 select pg_temp.igual(pg_temp.libre('2026-12-14 12:00-03'), 250000,
   'mesada recibida mayor que la esperada: se usa la recibida');
 
+-- Si llega menos que lo esperado (líquido < bruto), manda lo que llegó.
+insert into public.ingresos (texto_original, monto, tipo, descripcion, lote_id, creado_en)
+values ('x', 380000, 'practica', 'práctica', gen_random_uuid(), '2027-02-02 10:00-03');
+select pg_temp.igual(pg_temp.libre('2027-02-10 12:00-03'), 276000,
+  'febrero: mesada esperada 200.000 + 20% de 380.000 recibidos (no de 500.000 esperados)');
+delete from public.ingresos where creado_en >= '2027-02-01';
+
 insert into public.ingresos (texto_original, monto, tipo, descripcion, lote_id, creado_en)
 values ('x', 50000, 'extra', 'pituto', gen_random_uuid(), '2026-12-11 12:00-03');
 select pg_temp.igual(pg_temp.libre('2026-12-14 12:00-03'), 260000,

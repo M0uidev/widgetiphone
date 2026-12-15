@@ -82,18 +82,22 @@ ceros y listas vacías), 404 si el token no coincide y nunca redirige.
 
 Cada fuente de ingreso tiene su porcentaje de plata libre (tabla `fuentes_ingreso`):
 
-| Fuente     | Libre | El resto            | Se espera                       |
-| ---------- | ----- | ------------------- | ------------------------------- |
-| `mesada`   | 100%  | —                   | todos los meses                 |
-| `practica` | 20%   | 80% a ahorro        | enero 2027 a junio 2028 (18)    |
-| `extra`    | 20%   | 80% a ahorro        | —                               |
+| Fuente     | Esperado al mes   | Libre | El resto     | Se espera                     |
+| ---------- | ----------------- | ----- | ------------ | ----------------------------- |
+| `mesada`   | $150.000          | 100%  | —            | todos los meses               |
+| `practica` | $450.000 (bruto)  | 20%   | 80% a ahorro | enero 2027 a junio 2028 (18)  |
+| `extra`    | —                 | 20%   | 80% a ahorro | —                             |
 
 ```
-libre_mes = Σ por fuente: max(lo recibido en el mes, monto_esperado si está activa) × porcentaje
+libre_mes = Σ por fuente: (lo recibido en el mes, o si no ha llegado nada, lo esperado) × porcentaje
 ```
 
-- **`monto_esperado`**: sirve de piso para que el widget no parta el mes en $0 antes de
-  que llegue la plata. Si en el mes recibes más, se usa lo recibido.
+Con esos montos: **$150.000 libres en diciembre** (solo la mesada) y **$240.000 al mes
+desde enero** ($150.000 + 20% de $450.000).
+
+- **Lo esperado** solo cuenta mientras esa plata no llega, para que el widget no parta
+  el mes en $0. Cuando dictas lo que llegó, manda eso: si la práctica llega líquida por
+  menos que el bruto, el mes usa lo líquido.
 - **Pagos cerca del cambio de mes**: si la mesada o la práctica llegan en los últimos 5
   días del mes, cuentan para el mes siguiente. Un pago "del 1" que llega el 30 es plata
   de enero, y no se cuenta dos veces. Los extra cuentan en el mes en que llegan.
@@ -116,7 +120,8 @@ libre_mes = Σ por fuente: max(lo recibido en el mes, monto_esperado si está ac
     ├── migrations/
     │   ├── 20261215000001_esquema.sql           # tablas, RLS, trigger es_hormiga
     │   ├── 20261215000002_funciones.sql         # resumen_mes, registrar_lote, deshacer_ultimo
-    │   └── 20261215000003_fuentes_ingreso.sql   # % libre por fuente, mes de cada ingreso
+    │   ├── 20261215000003_fuentes_ingreso.sql   # % libre por fuente, mes de cada ingreso
+    │   └── 20261215000004_lo_recibido_manda.sql # lo recibido reemplaza lo esperado; tus montos
     └── functions/
         ├── _shared/             # Claude, base de datos, formato, frases
         ├── registrar-gasto/
@@ -172,16 +177,12 @@ supabase functions deploy resumen         --no-verify-jwt --use-api
 
 ### Configurar tus montos
 
-En el dashboard de Supabase → **SQL Editor**, con tus montos:
+Los montos, porcentajes y fechas de la tabla de arriba ya vienen en las migraciones.
+Para cambiarlos, en el dashboard de Supabase → **SQL Editor**:
 
 ```sql
 update public.fuentes_ingreso set monto_esperado = 150000 where tipo = 'mesada';
-update public.fuentes_ingreso set monto_esperado = 500000 where tipo = 'practica';
-```
-
-Los porcentajes y las fechas de la práctica ya vienen puestos. Para cambiarlos:
-
-```sql
+update public.fuentes_ingreso set monto_esperado = 450000 where tipo = 'practica';
 update public.fuentes_ingreso set porcentaje_libre = 0.20 where tipo = 'extra';
 update public.fuentes_ingreso set desde = '2027-01-01', hasta = '2028-06-01' where tipo = 'practica';
 update public.config set umbral_hormiga = 10000;
