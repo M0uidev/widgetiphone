@@ -25,7 +25,13 @@ categoriza y un widget de iPhone lee el resumen del mes.
 Responde `Anotado: sushi $4.500, café $2.000. Te quedan $151.500 este mes.`
 
 En el mismo dictado también puedes anotar ingresos: "me llegó la mesada, 150 lucas",
-"me pagaron la práctica", "me transfirieron 20 lucas por un pituto".
+"me pagaron la práctica", "me transfirieron 20 lucas por un pituto". Cuando parte de un
+ingreso no es plata libre, la respuesta te dice cuánto mover a ahorro:
+
+```
+Anotado ingreso: práctica $500.000, cuenta para enero. Pasa $400.000 a ahorro.
+Te quedan $12.000 este mes.
+```
 
 | Código | Cuándo                                                        |
 | ------ | ------------------------------------------------------------- |
@@ -74,19 +80,26 @@ ceros y listas vacías), 404 si el token no coincide y nunca redirige.
 
 ## Cómo se calcula la plata libre
 
+Cada fuente de ingreso tiene su porcentaje de plata libre (tabla `fuentes_ingreso`):
+
+| Fuente     | Libre | El resto            | Se espera                       |
+| ---------- | ----- | ------------------- | ------------------------------- |
+| `mesada`   | 100%  | —                   | todos los meses                 |
+| `practica` | 20%   | 80% a ahorro        | enero 2027 a junio 2028 (18)    |
+| `extra`    | 20%   | 80% a ahorro        | —                               |
+
 ```
-libre_mes = max(mesada + práctica del mes, ingreso_mensual) × porcentaje_libre
-          + extras del mes × (porcentaje_libre_extra, o porcentaje_libre si es null)
+libre_mes = Σ por fuente: max(lo recibido en el mes, monto_esperado si está activa) × porcentaje
 ```
 
-- **`ingreso_mensual`**: lo que esperas recibir al mes entre mesada y práctica. Sirve de
-  piso, para que el widget no parta en $0 antes de que llegue la plata. Si en un mes
-  anotas más, se usa lo anotado.
-- **Pagos extra**: por defecto suman con el mismo porcentaje. Con
-  `porcentaje_libre_extra = 1` van enteros a lo libre; con `0` no cuentan (ahorro).
+- **`monto_esperado`**: sirve de piso para que el widget no parta el mes en $0 antes de
+  que llegue la plata. Si en el mes recibes más, se usa lo recibido.
+- **Pagos cerca del cambio de mes**: si la mesada o la práctica llegan en los últimos 5
+  días del mes, cuentan para el mes siguiente. Un pago "del 1" que llega el 30 es plata
+  de enero, y no se cuenta dos veces. Los extra cuentan en el mes en que llegan.
 - **Gastos**: todos los que anotas cuentan como gasto libre.
 - **Hormiga**: categoría café, snacks, delivery, transporte u ocio, con monto menor
-  a `umbral_hormiga`.
+  a `umbral_hormiga` (tabla `config`).
 
 ## Estructura
 
@@ -101,8 +114,9 @@ libre_mes = max(mesada + práctica del mes, ingreso_mensual) × porcentaje_libre
     ├── config.jsonc             # verify_jwt = false en las 3 funciones
     ├── seed.sql                 # datos de ejemplo para desarrollo local
     ├── migrations/
-    │   ├── 20261215000001_esquema.sql     # tablas, RLS, trigger es_hormiga
-    │   └── 20261215000002_funciones.sql   # resumen_mes, registrar_lote, deshacer_ultimo
+    │   ├── 20261215000001_esquema.sql           # tablas, RLS, trigger es_hormiga
+    │   ├── 20261215000002_funciones.sql         # resumen_mes, registrar_lote, deshacer_ultimo
+    │   └── 20261215000003_fuentes_ingreso.sql   # % libre por fuente, mes de cada ingreso
     └── functions/
         ├── _shared/             # Claude, base de datos, formato, frases
         ├── registrar-gasto/
@@ -112,7 +126,7 @@ libre_mes = max(mesada + práctica del mes, ingreso_mensual) × porcentaje_libre
 
 ## Seguridad
 
-- RLS está activado en las tres tablas, sin políticas, y `anon`/`authenticated` no
+- RLS está activado en todas las tablas, sin políticas, y `anon`/`authenticated` no
   tienen permisos sobre tablas ni funciones. Solo las Edge Functions (service role)
   leen y escriben.
 - Las funciones se despliegan con `verify_jwt = false` porque ni el Atajo ni el widget
@@ -141,7 +155,7 @@ supabase db push
 cp .env.example .env
 openssl rand -hex 24   # → SECRETO_ATAJO
 openssl rand -hex 32   # → TOKEN_RESUMEN
-# edita .env con tu ANTHROPIC_API_KEY, SECRETO_ATAJO, TOKEN_RESUMEN y FUNCIONES_URL
+# edita .env con ANTHROPIC_API_KEY, SECRETO_ATAJO, TOKEN_RESUMEN y FUNCIONES_URL
 supabase secrets set --env-file .env
 
 # 4. Desplegar las funciones (--use-api no necesita Docker)
@@ -158,14 +172,19 @@ supabase functions deploy resumen         --no-verify-jwt --use-api
 
 ### Configurar tus montos
 
-En el dashboard de Supabase → **SQL Editor**:
+En el dashboard de Supabase → **SQL Editor**, con tus montos:
 
 ```sql
-update public.config
-   set ingreso_mensual        = 450000,  -- mesada + práctica esperadas al mes
-       porcentaje_libre       = 0.20,    -- 20% es plata libre
-       porcentaje_libre_extra = null,    -- extras: null = mismo %, 1 = todo libre, 0 = ahorro
-       umbral_hormiga         = 10000;
+update public.fuentes_ingreso set monto_esperado = 150000 where tipo = 'mesada';
+update public.fuentes_ingreso set monto_esperado = 500000 where tipo = 'practica';
+```
+
+Los porcentajes y las fechas de la práctica ya vienen puestos. Para cambiarlos:
+
+```sql
+update public.fuentes_ingreso set porcentaje_libre = 0.20 where tipo = 'extra';
+update public.fuentes_ingreso set desde = '2027-01-01', hasta = '2028-06-01' where tipo = 'practica';
+update public.config set umbral_hormiga = 10000;
 ```
 
 ### Cambiar un secreto
@@ -250,6 +269,7 @@ https://TU_PROJECT_REF.supabase.co/functions/v1/resumen/TU_TOKEN_RESUMEN
 Las tablas ya tienen `origen` (`atajo` | `cartola`) y `ref_externa` (única) para
 importar cartolas sin duplicar lo que ya dictaste. Falta:
 
-- un endpoint `importar-cartola` que reciba el archivo del banco;
+- un endpoint `importar-cartola` que reciba la cartola de Santander (cuenta corriente,
+  que es la de gasto). La Cuenta Copec y la cuenta de ahorro quedan fuera;
 - que Claude categorice los movimientos en lote;
 - separar los gastos fijos (arriendo, cuentas), que no deberían restar de la plata libre.

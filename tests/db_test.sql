@@ -12,8 +12,10 @@ begin
   raise notice 'ok  %', que;
 end $$;
 
-update public.config set ingreso_mensual = 1000000, porcentaje_libre = 0.20,
-                         porcentaje_libre_extra = null, umbral_hormiga = 10000;
+update public.config set umbral_hormiga = 10000;
+-- 200.000 libres desde el día 1: mesada esperada 200.000 al 100%
+update public.fuentes_ingreso set monto_esperado = 200000 where tipo = 'mesada';
+update public.fuentes_ingreso set monto_esperado = 500000 where tipo = 'practica';
 delete from public.gastos;
 delete from public.ingresos;
 
@@ -68,22 +70,52 @@ select pg_temp.igual(
   14, 'a las 23:30 del 14 en Chile sigue siendo día 14');
 delete from public.gastos where texto_original = 'borde';
 
--- 5. Ingresos: mesada + práctica nunca bajan del estimado; los extra suman.
-select public.registrar_lote('me llegó la mesada', '[]',
-  '[{"monto":300000,"tipo":"mesada","descripcion":"mesada"}]');
-select pg_temp.igual((public.resumen_mes() ->> 'libre_mes')::int, 200000,
-  'con solo la mesada (menos que el estimado) se usa el estimado');
-select public.registrar_lote('me pagaron la práctica', '[]',
-  '[{"monto":800000,"tipo":"practica","descripcion":"práctica"}]');
-select pg_temp.igual((public.resumen_mes() ->> 'libre_mes')::int, 220000,
-  'mesada + práctica (1.100.000) supera el estimado');
-select public.registrar_lote('pituto', '[]',
-  '[{"monto":50000,"tipo":"extra","descripcion":"pituto"}]');
-select pg_temp.igual((public.resumen_mes() ->> 'libre_mes')::int, 230000,
-  'el extra suma con porcentaje_libre');
-update public.config set porcentaje_libre_extra = 1;
-select pg_temp.igual((public.resumen_mes() ->> 'libre_mes')::int, 270000,
-  'con porcentaje_libre_extra = 1 el extra va entero a lo libre');
+-- 5. Ingresos: cada fuente con su porcentaje y el esperado como piso.
+-- (el resumen se pide en diciembre de 2026 y en enero de 2027)
+create function pg_temp.libre(p_ahora timestamptz) returns int language sql as
+  $$ select (public.resumen_mes(p_ahora) ->> 'libre_mes')::int $$;
+
+select pg_temp.igual(pg_temp.libre('2026-12-14 12:00-03'), 200000,
+  'diciembre: solo la mesada esperada (la práctica parte en enero)');
+select pg_temp.igual(pg_temp.libre('2027-01-05 12:00-03'), 300000,
+  'enero: mesada 200.000 al 100% + práctica esperada 500.000 al 20%');
+select pg_temp.igual(pg_temp.libre('2028-07-05 12:00-04'), 200000,
+  'julio 2028: la práctica ya terminó');
+
+insert into public.ingresos (texto_original, monto, tipo, descripcion, lote_id, creado_en)
+values ('x', 250000, 'mesada', 'mesada', gen_random_uuid(), '2026-12-10 12:00-03');
+select pg_temp.igual(pg_temp.libre('2026-12-14 12:00-03'), 250000,
+  'mesada recibida mayor que la esperada: se usa la recibida');
+
+insert into public.ingresos (texto_original, monto, tipo, descripcion, lote_id, creado_en)
+values ('x', 50000, 'extra', 'pituto', gen_random_uuid(), '2026-12-11 12:00-03');
+select pg_temp.igual(pg_temp.libre('2026-12-14 12:00-03'), 260000,
+  'el extra suma al 20%');
+
+-- La práctica "del 1" llega el 30 de diciembre: cuenta para enero, no para diciembre.
+insert into public.ingresos (texto_original, monto, tipo, descripcion, lote_id, creado_en)
+values ('x', 520000, 'practica', 'práctica', gen_random_uuid(), '2026-12-30 10:00-03');
+select pg_temp.igual(
+  (select to_char(mes, 'YYYY-MM') from public.ingresos where tipo = 'practica'), '2027-01',
+  'práctica recibida el 30/12 se imputa a enero');
+select pg_temp.igual(pg_temp.libre('2026-12-31 12:00-03'), 260000,
+  'diciembre no cambia');
+select pg_temp.igual(pg_temp.libre('2027-01-05 12:00-03'), 304000,
+  'enero: mesada esperada 200.000 + 20% de la práctica recibida (520.000)');
+
+-- El extra que llega el 30 cuenta en el mes en que llega.
+insert into public.ingresos (texto_original, monto, tipo, descripcion, lote_id, creado_en)
+values ('x', 10000, 'extra', 'venta', gen_random_uuid(), '2026-12-30 10:00-03');
+select pg_temp.igual(
+  (select to_char(mes, 'YYYY-MM') from public.ingresos where descripcion = 'venta'), '2026-12',
+  'un extra del 30/12 cuenta en diciembre');
+
+-- registrar_lote dice cuánto pasar a ahorro.
+select pg_temp.igual(
+  public.registrar_lote('me pagaron 20 lucas por un pituto', '[]',
+    '[{"monto":20000,"tipo":"extra","descripcion":"pituto"}]') -> 'ingresos' -> 0 -> 'a_ahorro',
+  '16000'::jsonb, 'de un extra de 20.000 pasan 16.000 a ahorro');
+delete from public.ingresos;
 
 -- 6. Deshacer borra el último dictado completo.
 select public.registrar_lote('dos cosas',
@@ -121,6 +153,7 @@ select pg_temp.sin_acceso('anon', 'select * from public.gastos');
 select pg_temp.sin_acceso('anon', 'select public.resumen_mes()');
 select pg_temp.sin_acceso('anon', 'select public.deshacer_ultimo()');
 select pg_temp.sin_acceso('authenticated', 'select * from public.ingresos');
+select pg_temp.sin_acceso('anon', 'select * from public.fuentes_ingreso');
 select pg_temp.sin_acceso('authenticated', 'update public.config set umbral_hormiga = 1');
 select pg_temp.sin_acceso('authenticated', $q$select public.registrar_lote('x', '[]', '[]')$q$);
 

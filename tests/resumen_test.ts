@@ -79,16 +79,37 @@ Deno.test("formato CLP", () => {
 Deno.test("frases para leer en voz alta", () => {
   const gastos = [{ descripcion: "sushi", monto: 4500 }, { descripcion: "café", monto: 2000 }];
   assertEquals(
-    fraseAnotado(gastos, [], 151500),
+    fraseAnotado(gastos, [], 151500, "2026-12"),
     "Anotado: sushi $4.500, café $2.000. Te quedan $151.500 este mes.",
   );
   assertEquals(
-    fraseAnotado([], [{ descripcion: "mesada", monto: 150000 }], 30000),
+    fraseAnotado(
+      [],
+      [{ descripcion: "mesada", monto: 150000, mes: "2026-12", a_ahorro: 0 }],
+      30000,
+      "2026-12",
+    ),
     "Anotado ingreso: mesada $150.000. Te quedan $30.000 este mes.",
   );
   assertEquals(
-    fraseAnotado(gastos.slice(0, 1), [{ descripcion: "pituto", monto: 20000 }], -2000),
-    "Anotado: sushi $4.500. Ingreso: pituto $20.000. Te pasaste por $2.000 este mes.",
+    fraseAnotado(
+      [],
+      [{ descripcion: "práctica", monto: 500000, mes: "2027-01", a_ahorro: 400000 }],
+      12000,
+      "2026-12",
+    ),
+    "Anotado ingreso: práctica $500.000, cuenta para enero. Pasa $400.000 a ahorro. " +
+      "Te quedan $12.000 este mes.",
+  );
+  assertEquals(
+    fraseAnotado(
+      gastos.slice(0, 1),
+      [{ descripcion: "pituto", monto: 20000, mes: "2026-12", a_ahorro: 16000 }],
+      -2000,
+      "2026-12",
+    ),
+    "Anotado: sushi $4.500. Ingreso: pituto $20.000. Pasa $16.000 a ahorro. " +
+      "Te pasaste por $2.000 este mes.",
   );
   assertEquals(
     fraseDeshecho(gastos, [], 158000),

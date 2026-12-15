@@ -6,7 +6,7 @@
 import { secretosIguales } from "../_shared/auth.ts";
 import { interpretar } from "../_shared/claude.ts";
 import { db } from "../_shared/db.ts";
-import { fraseAnotado } from "../_shared/frases.ts";
+import { fraseAnotado, type IngresoGuardado } from "../_shared/frases.ts";
 import { texto } from "../_shared/http.ts";
 import { armarResumen, type DatosMes } from "../_shared/resumen.ts";
 
@@ -54,6 +54,7 @@ Deno.serve(async (req) => {
     return texto(500, "No pude guardarlo. Intenta de nuevo.");
   }
 
-  const resumen = armarResumen((data as { resumen: DatosMes }).resumen, new Date());
-  return texto(200, fraseAnotado(gastos, ingresos, resumen.restante));
+  const guardado = data as { ingresos: IngresoGuardado[]; resumen: DatosMes };
+  const resumen = armarResumen(guardado.resumen, new Date());
+  return texto(200, fraseAnotado(gastos, guardado.ingresos, resumen.restante, resumen.mes));
 });
