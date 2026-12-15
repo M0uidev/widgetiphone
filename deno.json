@@ -1,0 +1,10 @@
+{
+  "tasks": {
+    "test": "deno test --allow-env tests/",
+    "check": "deno check supabase/functions/*/index.ts"
+  },
+  "fmt": {
+    "lineWidth": 100,
+    "include": ["supabase/functions/", "tests/"]
+  }
+}
