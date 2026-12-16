@@ -16,7 +16,7 @@ export type Categoria = (typeof CATEGORIAS)[number];
 
 // Un gasto es hormiga si es de una de estas categorías y el monto es menor al
 // umbral de config. El cálculo real lo hace el trigger en la base de datos;
-// esta lista existe para el prompt y la documentación.
+// esta lista existe para la documentación.
 export const CATEGORIAS_HORMIGA: readonly Categoria[] = [
   "café",
   "snacks",

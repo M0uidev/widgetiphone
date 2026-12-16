@@ -1,10 +1,13 @@
 # Finanzas personales: backend
 
-Backend para anotar gastos e ingresos dictados desde un Atajo de iOS. Claude los
-categoriza y un widget de iPhone lee el resumen del mes.
+Backend para anotar gastos e ingresos dictados desde un Atajo de iOS. Un intérprete
+propio los entiende y categoriza, sin APIs externas, y un widget de iPhone lee el resumen del mes.
 
 - **Supabase**: Postgres y Edge Functions (TypeScript/Deno).
-- **Claude**: `claude-haiku-5-5` con tool use, que entiende "lucas", "luca" y "gamba".
+- **Intérprete propio** (`_shared/interprete.ts`): reglas y un diccionario, sin APIs
+  externas ni costo por uso. Entiende "lucas", "luca y media", "gambas", "palos", números
+  escritos ("cuatro mil quinientos") y varias cosas en una frase. Para enseñarle una
+  palabra nueva, agrégala a `DICCIONARIO` y suma un caso en `tests/interprete_test.ts`.
 - **Moneda y hora**: CLP y `America/Santiago`. El mes y los días se cortan en hora de
   Chile, con el cambio de horario incluido.
 
@@ -38,8 +41,7 @@ Te quedan $12.000 este mes.
 | 200    | anotado                                                       |
 | 400    | JSON inválido, texto vacío o de más de 1.000 caracteres       |
 | 401    | falta el `X-Secreto` o no coincide                            |
-| 422    | Claude no encontró ningún monto (no se guarda nada)           |
-| 502    | Claude no respondió o falló                                   |
+| 422    | no se encontró ningún monto (no se guarda nada)               |
 
 Todas las respuestas son frases cortas, así que el Atajo puede leer también los errores.
 
@@ -123,7 +125,7 @@ desde enero** ($150.000 + 20% de $450.000).
     │   ├── 20261215000003_fuentes_ingreso.sql   # % libre por fuente, mes de cada ingreso
     │   └── 20261215000004_lo_recibido_manda.sql # lo recibido reemplaza lo esperado; tus montos
     └── functions/
-        ├── _shared/             # Claude, base de datos, formato, frases
+        ├── _shared/             # intérprete, base de datos, formato, frases
         ├── registrar-gasto/
         ├── deshacer/
         └── resumen/
@@ -142,11 +144,17 @@ desde enero** ($150.000 + 20% de $450.000).
 
 ## Instalación y deploy
 
+**En Windows, todo de una vez:** `.\scripts\desplegar.ps1` crea el proyecto `mi-plata`
+(o usa el que ya existe), genera los secretos, aplica las migraciones, despliega las
+funciones y corre `scripts\probar.ps1`. Al final imprime las URLs del Atajo y del widget.
+El ref y la contraseña de la base quedan en `.env.db` (fuera de git).
+
+A mano:
+
 Necesitas:
 
 - La [Supabase CLI](https://supabase.com/docs/guides/cli) (`brew install supabase/tap/supabase`).
 - Un proyecto en [supabase.com](https://supabase.com).
-- Una API key de Claude ([platform.claude.com](https://platform.claude.com/settings/keys)).
 
 ```bash
 # 1. Conectar la carpeta con tu proyecto (el ref sale en la URL del dashboard)
@@ -160,7 +168,7 @@ supabase db push
 cp .env.example .env
 openssl rand -hex 24   # → SECRETO_ATAJO
 openssl rand -hex 32   # → TOKEN_RESUMEN
-# edita .env con ANTHROPIC_API_KEY, SECRETO_ATAJO, TOKEN_RESUMEN y FUNCIONES_URL
+# edita .env con SECRETO_ATAJO, TOKEN_RESUMEN y FUNCIONES_URL
 supabase secrets set --env-file .env
 
 # 4. Desplegar las funciones (--use-api no necesita Docker)
@@ -272,5 +280,5 @@ importar cartolas sin duplicar lo que ya dictaste. Falta:
 
 - un endpoint `importar-cartola` que reciba la cartola de Santander (cuenta corriente,
   que es la de gasto). La Cuenta Copec y la cuenta de ahorro quedan fuera;
-- que Claude categorice los movimientos en lote;
+- categorizar los movimientos en lote con el mismo intérprete;
 - separar los gastos fijos (arriendo, cuentas), que no deberían restar de la plata libre.

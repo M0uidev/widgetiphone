@@ -4,7 +4,7 @@
 // Responde texto plano para que el Atajo lo lea en voz alta.
 
 import { secretosIguales } from "../_shared/auth.ts";
-import { interpretar } from "../_shared/claude.ts";
+import { interpretar } from "../_shared/interprete.ts";
 import { db } from "../_shared/db.ts";
 import { fraseAnotado, type IngresoGuardado } from "../_shared/frases.ts";
 import { texto } from "../_shared/http.ts";
@@ -33,10 +33,10 @@ Deno.serve(async (req) => {
 
   let movimientos;
   try {
-    movimientos = await interpretar(frase);
+    movimientos = interpretar(frase);
   } catch (e) {
     console.error("registrar-gasto: error al interpretar", e);
-    return texto(502, "No pude entenderlo ahora. Intenta de nuevo en un rato.");
+    return texto(500, "No pude entenderlo. Intenta decirlo de otra forma.");
   }
 
   const { gastos, ingresos } = movimientos;

@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@^1";
-import { validarMovimientos } from "../supabase/functions/_shared/claude.ts";
+import { validarMovimientos } from "../supabase/functions/_shared/interprete.ts";
 import { clp, isoSantiago } from "../supabase/functions/_shared/formato.ts";
 import { fraseAnotado, fraseDeshecho } from "../supabase/functions/_shared/frases.ts";
 import { tokenDeRuta } from "../supabase/functions/_shared/http.ts";
@@ -132,7 +132,7 @@ Deno.test("comparación de secretos", async () => {
   assertEquals(await secretosIguales("x", undefined), false);
 });
 
-Deno.test("validación de lo que devuelve Claude", () => {
+Deno.test("validación de movimientos", () => {
   const r = validarMovimientos({
     gastos: [
       { monto: 4500, categoria: "comida", descripcion: "  sushi  " },
